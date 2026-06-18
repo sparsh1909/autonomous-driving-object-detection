@@ -1,25 +1,61 @@
-# Autonomous Driving Object Detection
-### Real-Time Object Detection Using YOLOv8
+# Autonomous Driving Object Detection + Tracking
+### YOLOv8 + DeepSORT Multi-Object Tracking on Real Dashcam Footage
 
-A computer vision project that applies YOLOv8 deep learning to detect and classify objects relevant to autonomous driving - pedestrians, vehicles, traffic signs, and more. Built with Ultralytics YOLOv8 pretrained on the COCO dataset.
+A computer vision project that applies YOLOv8 object detection and DeepSORT tracking to real dashcam video footage. Each vehicle and pedestrian gets a persistent ID and movement trail across frames - replicating what real autonomous driving perception systems do.
 
 ---
 
 ## What This Project Does
 
-Autonomous vehicles need to identify and locate objects in their environment in real time. This project demonstrates that pipeline:
+- Runs YOLOv8 inference on every frame of a dashcam video
+- Filters detections to autonomous driving relevant classes only
+- Assigns persistent track IDs to each object using DeepSORT
+- Draws color coded bounding boxes, labels, and movement trails
+- Generates detection analytics across 300 frames
+- Outputs a fully annotated tracking video
 
-- Loads a pretrained YOLOv8 model (trained on 80 COCO classes)
-- Filters detections to only autonomous driving relevant classes
-- Draws color coded bounding boxes with confidence scores
-- Analyzes detection statistics across multiple images
-- Runs inference in under 100ms per image on CPU
+---
+
+## Results on Real Dashcam Video
+
+### Tracking Analytics
+![Analytics](plots/tracking_analytics.png)
+
+**300 frames processed (~10 seconds of dashcam footage)**
+
+| Class | Total Detections | Unique Objects Tracked |
+|-------|-----------------|----------------------|
+| Car | 1,480 | 17 unique vehicles |
+| Truck | 365 | 8 unique vehicles |
+| Bus | 50 | 4 unique vehicles |
+| Person | 85 | 3 unique pedestrians |
+
+The "Objects Per Frame" chart shows 10-12 simultaneous detections in busy road sections, dropping to 5 as the scene clears. DeepSORT maintained consistent IDs across occlusions and camera movement.
+
+### Detection Output (Static Images)
+![Detections](plots/detections.png)
+
+---
+
+## How YOLOv8 + DeepSORT Works Together
+
+**Step 1 - Detection (YOLOv8)**
+Each frame is passed through YOLOv8 which outputs bounding boxes, class labels, and confidence scores in a single forward pass (~75ms on CPU).
+
+**Step 2 - Filtering**
+Detections are filtered to autonomous driving relevant classes: car, truck, bus, person, motorcycle, bicycle, traffic light, stop sign.
+
+**Step 3 - Tracking (DeepSORT)**
+DeepSORT uses two signals to maintain object identity across frames:
+- Kalman filter predicts where each object will be in the next frame
+- Appearance features match detections to existing tracks even through occlusion
+
+**Step 4 - Trail Rendering**
+Each track maintains a history of center positions. The last 20 positions are drawn as a fading trail showing object movement direction and speed.
 
 ---
 
 ## Detected Object Classes
-
-The model filters COCO detections to focus on autonomous driving relevant objects:
 
 | Class | Color | Relevance |
 |-------|-------|-----------|
@@ -34,53 +70,13 @@ The model filters COCO detections to focus on autonomous driving relevant object
 
 ---
 
-## Results
-
-### Detection Output
-![Detections](plots/detections.png)
-
-Bus image: 1 bus detected at 0.87 confidence, 3 pedestrians at 0.83-0.87 confidence.
-Cars image: car detected at 0.63 confidence on a highway scene.
-
-### Detection Statistics
-![Stats](plots/detection_stats.png)
-
-Bus and person detections show high confidence (0.85-0.87), demonstrating strong model performance on common road objects.
-
----
-
-## Model Details
-
-- **Architecture:** YOLOv8n (nano variant - optimized for speed)
-- **Pretrained on:** COCO dataset (80 classes, 118k training images)
-- **Inference speed:** ~75ms per image on CPU (Apple M-series)
-- **Confidence threshold:** 0.30 (filters low confidence detections)
-- **Framework:** Ultralytics YOLOv8
-
-YOLOv8 uses a single-stage detection approach - it predicts bounding boxes and class probabilities in one forward pass, making it fast enough for real-time applications.
-
----
-
-## Why YOLOv8 for Autonomous Driving
-
-Traditional computer vision approaches required separate pipelines for object detection, classification, and localization. YOLO (You Only Look Once) unified this into a single neural network pass.
-
-YOLOv8 specifically offers:
-- State-of-the-art accuracy on COCO benchmarks
-- Real-time inference suitable for edge deployment
-- Anchor-free detection head for improved small object detection
-- Easy fine-tuning on custom datasets (e.g., KITTI or BDD100K for automotive)
-
-For production autonomous driving systems, this pretrained model would be fine-tuned on automotive-specific datasets like KITTI, nuScenes, or Waymo Open Dataset.
-
----
-
 ## Tech Stack
 
 - **Python 3.14**
-- **Ultralytics YOLOv8** - Object detection model
-- **OpenCV** - Image loading and preprocessing
-- **Matplotlib** - Visualization and bounding box rendering
+- **Ultralytics YOLOv8** - Real-time object detection
+- **DeepSORT** - Multi-object tracking with Kalman filter + appearance matching
+- **OpenCV** - Video I/O, frame processing, annotation rendering
+- **Matplotlib** - Analytics visualization
 - **PyTorch** - Deep learning backend
 
 ---
@@ -95,37 +91,45 @@ cd autonomous-driving-object-detection
 
 **2. Install dependencies**
 ```bash
-pip install ultralytics opencv-python matplotlib
+pip install ultralytics opencv-python matplotlib deep-sort-realtime
 ```
 
-**3. Add images to detect**
+**3. Add your dashcam video**
+Place a driving video as `driving.mp4` in the project root.
 
-Place any driving scene images in the project root folder as `.jpg` files.
-
-**4. Run detection**
+**4. Run object detection on images**
 ```bash
 python3 detect.py
 ```
 
-Plots are saved to the `/plots` folder automatically. YOLOv8 weights download automatically on first run.
-
-**5. Run on your own image**
-```python
-from ultralytics import YOLO
-model = YOLO('yolov8n.pt')
-results = model('your_image.jpg', conf=0.3)
-results[0].show()
+**5. Run multi-object tracking on video**
+```bash
+python3 track.py
 ```
+
+Output video saved to `results/tracked_output.mp4`. Analytics plots saved to `plots/`.
+
+---
+
+## Key Observations
+
+**Cars dominate the scene** - 17 unique vehicles tracked vs 3 pedestrians, consistent with highway driving footage.
+
+**Tracking stability** - DeepSORT maintained consistent IDs across 300 frames despite camera movement and partial occlusions. Max age of 30 frames allows re-identification after brief disappearances.
+
+**Detection density** - Peak of 12 simultaneous objects in frame during busy road sections, dropping to 5 in clearer sections. Matches expected traffic density patterns.
+
+**Inference speed** - YOLOv8n processes each frame in ~75ms on CPU (Apple M-series), achieving near real-time performance without GPU.
 
 ---
 
 ## Next Steps
 
-- Fine-tune on KITTI or BDD100K automotive dataset for higher accuracy on road scenes
-- Add video inference for real-time detection on dashcam footage
-- Implement object tracking across frames using YOLOv8 + DeepSORT
-- Deploy as a Streamlit app for live webcam detection
-- Experiment with YOLOv8m or YOLOv8l for higher accuracy at the cost of speed
+- Fine-tune on KITTI or BDD100K for higher automotive accuracy
+- Add distance estimation from bounding box size and camera calibration
+- Implement collision risk scoring based on object proximity and velocity
+- Deploy as real-time webcam or dashcam stream processor
+- Experiment with YOLOv8m for higher accuracy at cost of speed
 
 ---
 
